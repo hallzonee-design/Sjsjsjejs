@@ -1,0 +1,120 @@
+# Кладётся в репозиторий по пути  .github/workflows/build.yml
+# В корень репозитория кладутся 5 архивов: Android.zip, iOS.zip, Windows.zip, Linux.zip, Mac.zip
+# Каждый запуск распаковывает архив своей платформы и собирает приложение. Результат: Actions -> запуск -> Artifacts.
+name: Build Gram Chat (5 platforms)
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Unpack Android.zip
+        run: unzip -q Android.zip -d Android
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 17 }
+      - uses: android-actions/setup-android@v3
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: 7.6.4 }
+      - name: Build APK
+        working-directory: Android
+        run: gradle assembleDebug --no-daemon --stacktrace
+      - uses: actions/upload-artifact@v4
+        with:
+          name: GramChat-Android
+          path: Android/app/build/outputs/apk/debug/*.apk
+
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Unpack Windows.zip
+        shell: pwsh
+        run: Expand-Archive -Path Windows.zip -DestinationPath Windows
+      - uses: actions/setup-node@v4
+        with: { node-version: 20 }
+      - name: Build
+        working-directory: Windows
+        run: |
+          npm install
+          npm run dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: GramChat-Windows
+          path: Windows/dist/*.exe
+
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Unpack Linux.zip
+        run: unzip -q Linux.zip -d Linux
+      - uses: actions/setup-node@v4
+        with: { node-version: 20 }
+      - name: Build
+        working-directory: Linux
+        run: |
+          npm install
+          npm run dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: GramChat-Linux
+          path: |
+            Linux/dist/*.AppImage
+            Linux/dist/*.deb
+
+  mac:
+    runs-on: macos-latest
+    env:
+      CSC_IDENTITY_AUTO_DISCOVERY: "false"   # без подписи Apple
+    steps:
+      - uses: actions/checkout@v4
+      - name: Unpack Mac.zip
+        run: unzip -q Mac.zip -d Mac
+      - uses: actions/setup-node@v4
+        with: { node-version: 20 }
+      - name: Build
+        working-directory: Mac
+        run: |
+          npm install
+          npm run dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: GramChat-Mac
+          path: |
+            Mac/dist/*.dmg
+            Mac/dist/*.zip
+
+  ios:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Unpack iOS.zip
+        run: unzip -q iOS.zip -d iOS
+      - uses: actions/setup-node@v4
+        with: { node-version: 20 }
+      - name: Prepare Xcode project
+        working-directory: iOS
+        run: |
+          npm install
+          npx cap add ios
+          npx cap sync ios
+      - name: Build unsigned app
+        working-directory: iOS
+        run: |
+          xcodebuild -workspace ios/App/App.xcworkspace -scheme App -configuration Release \
+            -sdk iphoneos -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" | tail -n 40
+      - name: Pack IPA
+        working-directory: iOS
+        run: |
+          mkdir -p Payload
+          cp -R build/Build/Products/Release-iphoneos/App.app Payload/
+          zip -qry GramChat-unsigned.ipa Payload
+      - uses: actions/upload-artifact@v4
+        with:
+          name: GramChat-iPhone
+          path: iOS/GramChat-unsigned.ipa
